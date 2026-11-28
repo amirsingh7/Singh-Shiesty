@@ -43,6 +43,8 @@ const SHIM = `<script>
     else if (m.type === 'spotify:error') p.reject(new Error(m.reason || 'spotify_failed'));
     else if (m.type === 'mentor:result') p.resolve(m.data);
     else if (m.type === 'mentor:error') p.reject(new Error(m.reason || 'mentor_failed'));
+    else if (m.type === 'meal:result') p.resolve(m.data);
+    else if (m.type === 'meal:error') p.reject(new Error(m.reason || 'meal_failed'));
   });
   function call(type, extra) {
     return new Promise(function (resolve, reject) {
@@ -51,14 +53,16 @@ const SHIM = `<script>
       var msg = { source: 'vitality-tile', type: type, id: id };
       if (extra) for (var k in extra) msg[k] = extra[k];
       parent.postMessage(msg, '*');
-      // backstop: never let a tile hang if a reply is somehow lost.
+      // backstop: never let a tile hang if a reply is somehow lost. A meal
+      // photo analysis (vision model + database lookups) legitimately takes
+      // longer than every other call, so it gets its own, longer window.
       setTimeout(function () {
         if (!pending[id]) return;
         delete pending[id];
         if (type === 'load') resolve([]);
         else if (type === 'read') resolve(null);
         else reject(new Error('vitality_timeout'));
-      }, 8000);
+      }, type === 'meal' ? 75000 : 8000);
     });
   }
   function callWrite(slot, key, value) {
@@ -87,7 +91,11 @@ const SHIM = `<script>
     mentor: function (message, context, history, goalTitle) {
       return call('mentor', { message: message, context: context, history: history, goalTitle: goalTitle });
     },
-    report: function (stream) {
+    // Meal photo analysis (Fuel's Macros tab), proxied to /api/analyze —
+    // payload is { image: {data, mediaType}, labelImage?, note?, transcript? }
+    // and resolves to a MealAnalysis (lib/nutrition/types.ts).
+    analyzeMeal: function (payload) { return call('meal', { payload: payload }); },
+        report: function (stream) {
       parent.postMessage({ source: 'vitality-tile', type: 'report', stream: stream }, '*');
     },
     // One consolidated method for every Spotify action, mirroring youtube/stock's

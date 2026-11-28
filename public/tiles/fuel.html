@@ -18,7 +18,9 @@
   Mifflin-St Jeor, editable any time from the targets sheet, or overridden with
   direct numbers. Meals log against a small built-in common-foods list (real
   serving values, not AI-estimated — tiles are sandboxed with no network, so
-  there's no live lookup) or manual entry. No AI call anywhere in this tile.
+  there's no live lookup) or manual entry — or snapped from a photo: the host
+  bridge sends it to /api/analyze (vision decomposition + USDA / Open Food
+  Facts grounding) and a confirmation card recomputes totals from grams.
 
   Store shape:
     water: { 'YYYY-MM-DD': cups }, waterUnit: 'cups'|'ml'|'gallon'
@@ -194,6 +196,60 @@
   .qtyBtn{width:38px;height:38px;border-radius:999px;border:1px solid var(--border);background:none;color:var(--muted);font-size:17px;cursor:pointer}
   .qtyBtn:hover{color:#F8FAFC;border-color:var(--muted)}
   .qtyVal{font-family:var(--serif);font-style:normal;font-weight:700;font-size:20px;color:#F8FAFC;min-width:3ch;text-align:center}
+  /* ---- snap a meal (photo → /api/analyze via the host bridge) ---- */
+  .logBtns{display:flex;gap:8px}
+  .snapPick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;width:100%;min-height:150px;
+    border:1.5px dashed var(--border);border-radius:14px;color:var(--muted);font-size:13px;cursor:pointer;text-align:center;
+    background:rgba(255,255,255,.015);overflow:hidden;position:relative;transition:border-color .2s}
+  .snapPick:hover{border-color:var(--brand)}
+  .snapPick img{width:100%;max-height:240px;object-fit:cover;display:block}
+  .snapPick.small{min-height:56px;flex-direction:row;font-size:12px}
+  .snapPick.small img{width:56px;height:56px;max-height:none;flex:none}
+  .snapPick input{display:none}
+  .snapIcon{font-size:26px;line-height:1}
+  .snapNote{width:100%;min-height:64px;resize:vertical;padding:10px 12px;border-radius:10px;border:1px solid var(--border);
+    background:rgba(255,255,255,.02);color:var(--fg);font-family:var(--font);font-size:13.5px;line-height:1.45}
+  .snapNote:focus{outline:none;border-color:var(--brand)}
+  .ovBtn:disabled{opacity:.45;cursor:default}
+  .snapErr{margin-top:12px;font-size:12.5px;color:#fca5a5;line-height:1.45}
+  .snapBusy{display:flex;flex-direction:column;align-items:center;gap:14px;padding:34px 0 20px;color:var(--muted-strong);font-size:13.5px}
+  .snapSpin{width:30px;height:30px;border-radius:50%;border:3px solid var(--border);border-top-color:var(--brand);animation:snapSpin .8s linear infinite}
+  @keyframes snapSpin{to{transform:rotate(360deg)}}
+  .mcName{width:100%;background:none;border:none;border-bottom:1px solid var(--border);color:#F8FAFC;font-family:var(--serif);
+    font-weight:700;font-size:22px;padding:2px 0 6px;margin-bottom:14px}
+  .mcName:focus{outline:none;border-bottom-color:var(--brand)}
+  .mcTotals{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:rgba(255,255,255,.02)}
+  .mcCal{font-family:var(--serif);font-weight:700;font-size:34px;line-height:1;color:#F8FAFC}
+  .mcCal i{font-style:normal;font-size:13px;color:var(--muted);margin-left:4px;font-family:var(--font);font-weight:500}
+  .mcMac{display:flex;gap:12px;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;padding-bottom:3px}
+  .mcMac b{color:var(--fg);font-weight:600}
+  .mcQ{margin-top:14px;padding:12px 14px;border:1px solid rgba(249,115,22,.35);border-radius:12px;background:var(--brand-soft)}
+  .mcQText{font-size:13.5px;color:var(--fg);font-weight:500}
+  .mcChips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+  .mcChip{background:none;border:1px solid var(--border);color:var(--muted-strong);font-family:var(--font);font-size:12.5px;
+    padding:6px 12px;border-radius:999px;cursor:pointer;transition:all .15s}
+  .mcChip.on{background:var(--brand);border-color:var(--brand);color:#fff}
+  .mcItems{margin-top:14px;display:flex;flex-direction:column;gap:8px}
+  .mcItem{padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:rgba(255,255,255,.015)}
+  .mcTop{display:flex;align-items:center;gap:8px}
+  .mcItemName{flex:1;min-width:0;font-size:13.5px;font-weight:600;color:var(--fg)}
+  .mcItemName span{font-weight:400;color:var(--muted)}
+  .mcDel{background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;padding:0 2px;line-height:1}
+  .mcMid{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}
+  .mcGrams{display:flex;align-items:center;gap:4px}
+  .mcStep{width:28px;height:28px;border-radius:8px;border:1px solid var(--border);background:none;color:var(--muted-strong);font-size:15px;cursor:pointer}
+  .mcG{width:58px;text-align:center;padding:5px 4px;border-radius:8px;border:1px solid var(--border);background:rgba(255,255,255,.02);
+    color:var(--fg);font-family:var(--font);font-size:13px;-moz-appearance:textfield}
+  .mcG::-webkit-outer-spin-button,.mcG::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+  .mcGU{font-size:11px;color:var(--muted);margin-left:2px}
+  .mcItemMac{font-size:11.5px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+  .mcItemMac b{color:var(--fg);font-weight:600}
+  .mcTags{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+  .mcTag{font-family:var(--mono);font-size:8.5px;letter-spacing:.12em;text-transform:uppercase;padding:2px 6px;border-radius:5px;border:1px solid var(--border);color:var(--muted)}
+  .mcTag.ok{border-color:rgba(52,211,153,.4);color:#6ee7b7}
+  .mcTag.low{border-color:rgba(245,158,11,.45);color:#fbbf24}
+  .mcTag.warn{border-color:rgba(248,113,113,.45);color:#fca5a5}
+  .mcWhy{font-size:11px;color:var(--muted);margin-top:6px;line-height:1.4}
 </style>
 </head>
 <body>
@@ -402,9 +458,9 @@ function renderMacrosBody(){
       +meterRow('carbs',tot.c,t.carbs,'g')
       +meterRow('fat',tot.f,t.fat,'g')
     +'</div>'
-    +'<div class="logHead"><span class="logTitle">today\'s meals</span><button class="addFoodBtn" id="openAddFood">+ log food</button></div>'
+    +'<div class="logHead"><span class="logTitle">today\'s meals</span><div class="logBtns"><button class="addFoodBtn" id="openSnap">&#128247; snap meal</button><button class="addFoodBtn" id="openAddFood">+ log food</button></div></div>'
     +'<div class="mealList">'+(rows||'<div class="emptyLog">Nothing logged yet today.</div>')+'</div>'
-    +'<p class="foot">built-in serving values, not AI-estimated · edit anything before or after saving</p>';
+    +'<p class="foot">snapped meals: AI portions, USDA macros · logged foods: built-in values · edit anything</p>';
 }
 
 /* ---- overlays ---- */
@@ -561,6 +617,166 @@ function openAddFood(){
   }
 }
 
+/* ---- snap a meal: photo (+ optional label photo + note) → /api/analyze ----
+   The tile has no network, so window.Vitality.analyzeMeal hands the
+   downsized photos to the host, which calls the owner-only route. The
+   route decomposes the meal with a vision model, grounds every ingredient in
+   USDA / Open Food Facts, and returns per-100g macros + gram estimates, so
+   every number on the confirmation card is recomputed HERE from grams —
+   tapping a clarification chip or nudging a weight updates instantly. */
+function readImage(file,maxDim){
+  return new Promise((res,rej)=>{
+    const fr=new FileReader();
+    fr.onerror=()=>rej(new Error('read_failed'));
+    fr.onload=()=>{
+      const img=new Image();
+      img.onerror=()=>rej(new Error('decode_failed'));
+      img.onload=()=>{
+        const s=Math.min(1,maxDim/Math.max(img.width,img.height));
+        const c=document.createElement('canvas');
+        c.width=Math.max(1,Math.round(img.width*s));c.height=Math.max(1,Math.round(img.height*s));
+        c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+        const url=c.toDataURL('image/jpeg',0.85);
+        res({data:url.split(',')[1],mediaType:'image/jpeg',preview:url});
+      };
+      img.src=fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+}
+function openSnapMeal(){
+  const st={photo:null,label:null,note:'',busy:false,err:''};
+  paint();
+  function paint(){
+    if(st.busy){
+      openOverlay('<div class="ovTitle">Analyzing your meal</div>'
+        +'<div class="snapBusy"><div class="snapSpin"></div><div id="snapStep">Identifying ingredients…</div></div>'
+        +'<div class="ovHint" style="text-align:center">Portions from the photo, macros from USDA. Usually 10–30 seconds.</div>');
+      const steps=['Identifying ingredients…','Estimating portions…','Looking for hidden oils & sauces…','Looking up USDA data…'];
+      let i=0;const el=document.getElementById('snapStep');
+      const t=setInterval(()=>{ if(!document.getElementById('snapStep')){clearInterval(t);return;} i=Math.min(steps.length-1,i+1); el.textContent=steps[i]; },5000);
+      return;
+    }
+    openOverlay(
+      '<button class="ovClose" id="ovX">&times;</button>'
+      +'<div class="ovTitle">Snap a meal</div>'
+      +'<label class="snapPick">'+(st.photo?'<img src="'+st.photo.preview+'" alt="Meal photo">':'<span class="snapIcon">&#128247;</span><span>Take or choose a photo of your meal</span>')
+        +'<input type="file" accept="image/*" id="snapPhoto"></label>'
+      +'<span class="ovLab">Nutrition label (optional)</span>'
+      +'<label class="snapPick small">'+(st.label?'<img src="'+st.label.preview+'" alt="Label photo"><span>Label attached — tap to change</span>':'<span>+ add a label photo — its numbers beat any guess</span>')
+        +'<input type="file" accept="image/*" id="snapLabel"></label>'
+      +'<span class="ovLab">Anything the photo can\'t show? (optional)</span>'
+      +'<textarea class="snapNote" id="snapNote" placeholder="e.g. cooked in 1 tbsp butter, large Coke Zero, rice is 1 cup — tap the mic on your keyboard to dictate">'+esc(st.note)+'</textarea>'
+      +(st.err?'<div class="snapErr">'+esc(st.err)+'</div>':'')
+      +'<div class="ovBtnRow"><button class="ovBtn primary" id="snapGo"'+(st.photo?'':' disabled')+'>Analyze meal</button></div>'
+    );
+    document.getElementById('ovX').onclick=closeOverlay;
+    const note=document.getElementById('snapNote');
+    note.oninput=()=>{st.note=note.value;};
+    const pick=(id,field,dim)=>{ document.getElementById(id).onchange=async e=>{
+      const f=e.target.files&&e.target.files[0]; if(!f)return;
+      try{ st[field]=await readImage(f,dim); st.err=''; }catch(err){ st.err='Couldn\'t read that image — try a JPEG or PNG.'; }
+      paint();
+    }; };
+    pick('snapPhoto','photo',1568);
+    pick('snapLabel','label',1280);
+    document.getElementById('snapGo').onclick=async()=>{
+      if(!st.photo)return;
+      if(!window.Vitality||!window.Vitality.analyzeMeal){st.err='Meal analysis needs the live board — open it from your dashboard.';paint();return;}
+      st.busy=true;st.err='';paint();
+      try{
+        const payload={image:{data:st.photo.data,mediaType:st.photo.mediaType}};
+        if(st.label)payload.labelImage={data:st.label.data,mediaType:st.label.mediaType};
+        if(st.note.trim())payload.note=st.note.trim();
+        const res=await window.Vitality.analyzeMeal(payload);
+        openMealCard(res);
+      }catch(err){
+        st.busy=false;
+        const m=String(err&&err.message||'');
+        st.err=m==='vitality_timeout'?'That took too long — try again, or a closer photo.':(m||'Analysis failed.');
+        paint();
+      }
+    };
+  }
+}
+function openMealCard(a){
+  const st={name:a.mealName||'Meal',base:(a.items||[]).map(it=>Object.assign({},it,{per100g:Object.assign({},it.per100g)})),
+    questions:a.questions||[],answers:{},grams:{},removed:new Set()};
+  const r0=n=>Math.round(n), r1=n=>Math.round(n*10)/10;
+  function items(){
+    const list=st.base.map(it=>Object.assign({},it,{per100g:Object.assign({},it.per100g)}));
+    st.questions.forEach(q=>{
+      const o=q.options.find(x=>x.id===st.answers[q.id]); if(!o)return;
+      const it=list.find(x=>x.id===o.effect.itemId); if(!it)return;
+      if(o.effect.swap){ it.name=o.effect.swap.name; it.per100g=o.effect.swap.per100g; it.source=o.effect.swap.source; it.sourceName=o.effect.swap.sourceName; }
+      if(o.effect.grams!=null) it.grams=o.effect.grams;
+      it.confidence=Math.max(it.confidence,0.95); it.answered=true;
+    });
+    list.forEach(it=>{ if(st.grams[it.id]!=null) it.grams=st.grams[it.id]; });
+    return list.filter(it=>!st.removed.has(it.id)&&it.grams>0);
+  }
+  const mac=it=>({cal:it.per100g.cal*it.grams/100,p:it.per100g.p*it.grams/100,c:it.per100g.c*it.grams/100,f:it.per100g.f*it.grams/100});
+  const SRC={usda:['USDA','ok'],label:['label','ok'],off:['Open Food Facts','ok'],estimate:['unverified','warn']};
+  paint();
+  function paint(){
+    const list=items();
+    const tot=list.map(mac).reduce((a,m)=>({cal:a.cal+m.cal,p:a.p+m.p,c:a.c+m.c,f:a.f+m.f}),{cal:0,p:0,c:0,f:0});
+    openOverlay(
+      '<button class="ovClose" id="ovX">&times;</button>'
+      +'<input class="mcName" id="mcName" value="'+esc(st.name)+'" aria-label="Meal name">'
+      +'<div class="mcTotals"><div class="mcCal">'+r0(tot.cal)+'<i>cal</i></div>'
+        +'<div class="mcMac"><span><b>'+r0(tot.p)+'g</b> protein</span><span><b>'+r0(tot.c)+'g</b> carbs</span><span><b>'+r0(tot.f)+'g</b> fat</span></div></div>'
+      +st.questions.map(q=>'<div class="mcQ"><div class="mcQText">'+esc(q.question)+'</div><div class="mcChips">'
+        +q.options.map(o=>'<button class="mcChip'+(st.answers[q.id]===o.id?' on':'')+'" data-q="'+esc(q.id)+'" data-o="'+esc(o.id)+'">'+esc(o.label)+'</button>').join('')
+        +'</div></div>').join('')
+      +'<div class="mcItems">'+list.map(it=>{
+        const m=mac(it), src=SRC[it.source]||SRC.estimate, step=it.grams<60?5:10;
+        return '<div class="mcItem"><div class="mcTop"><div class="mcItemName">'+esc(it.name)+(it.preparation?' <span>· '+esc(it.preparation)+'</span>':'')+'</div>'
+          +'<button class="mcDel" data-rm="'+esc(it.id)+'" aria-label="Remove">&times;</button></div>'
+          +'<div class="mcMid"><div class="mcGrams"><button class="mcStep" data-step="'+esc(it.id)+'" data-by="-'+step+'">&minus;</button>'
+            +'<input class="mcG" type="number" inputmode="decimal" data-g="'+esc(it.id)+'" value="'+r0(it.grams)+'"><span class="mcGU">g</span>'
+            +'<button class="mcStep" data-step="'+esc(it.id)+'" data-by="'+step+'">+</button></div>'
+            +'<div class="mcItemMac"><b>'+r0(m.cal)+'</b> cal<br>'+r1(m.p)+'p '+r1(m.c)+'c '+r1(m.f)+'f</div></div>'
+          +'<div class="mcTags"><span class="mcTag '+src[1]+'" title="'+esc(it.sourceName||'')+'">'+src[0]+'</span>'
+            +(it.hidden?'<span class="mcTag low">hidden calories</span>':'')
+            +(it.answered?'<span class="mcTag ok">you confirmed</span>':it.confidence<0.75?'<span class="mcTag low">low confidence</span>':'')
+          +'</div>'
+          +(it.reasoning?'<div class="mcWhy">'+esc(it.reasoning)+'</div>':'')
+          +'</div>';
+      }).join('')+'</div>'
+      +'<div class="ovHint">Weights are estimates from the photo — nudge anything that looks off. Macros come from '+'USDA / your label, not the AI.</div>'
+      +'<div class="ovBtnRow"><button class="ovBtn" id="mcRetake">Retake</button><button class="ovBtn primary" id="mcLog"'+(list.length?'':' disabled')+'>Log meal</button></div>'
+    );
+    document.getElementById('ovX').onclick=closeOverlay;
+    document.getElementById('mcRetake').onclick=openSnapMeal;
+    const nameIn=document.getElementById('mcName'); nameIn.oninput=()=>{st.name=nameIn.value;};
+    ovCard.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{
+      const q=st.questions.find(x=>x.id===b.getAttribute('data-q')); if(!q)return;
+      const oid=b.getAttribute('data-o');
+      st.answers[q.id]=st.answers[q.id]===oid?undefined:oid;
+      // a chip's own grams win over an earlier manual nudge of the same item
+      q.options.forEach(o=>{ delete st.grams[o.effect.itemId]; st.removed.delete(o.effect.itemId); });
+      paint();
+    });
+    ovCard.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ st.removed.add(b.getAttribute('data-rm')); paint(); });
+    ovCard.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{
+      const id=b.getAttribute('data-step'), it=items().find(x=>x.id===id); if(!it)return;
+      st.grams[id]=Math.max(0,it.grams+parseInt(b.getAttribute('data-by'),10)); paint();
+    });
+    ovCard.querySelectorAll('[data-g]').forEach(inp=>inp.onchange=()=>{
+      const v=parseFloat(inp.value); if(isFinite(v)&&v>=0){ st.grams[inp.getAttribute('data-g')]=v; } paint();
+    });
+    document.getElementById('mcLog').onclick=()=>{
+      const list2=items(); if(!list2.length)return;
+      const t=list2.map(mac).reduce((a,m)=>({cal:a.cal+m.cal,p:a.p+m.p,c:a.c+m.c,f:a.f+m.f}),{cal:0,p:0,c:0,f:0});
+      const serving=list2.map(it=>it.name.toLowerCase()+' '+r0(it.grams)+'g').join(', ');
+      addMeal({name:(st.name||'Meal').trim(),serving:serving.length>90?serving.slice(0,87)+'…':serving,
+        cal:r0(t.cal),p:r1(t.p),c:r1(t.c),f:r1(t.f)});
+      closeOverlay();
+    };
+  }
+}
+
 /* ============================== dispatcher + shared click handling ============================== */
 let activeSec='water';
 function render(){
@@ -575,6 +791,7 @@ document.addEventListener('click',e=>{
   if(e.target.closest('#mlSubmit')){addMl();return;}
   if(e.target.closest('#openTargets')){openTargetsSheet();return;}
   if(e.target.closest('#openAddFood')){openAddFood();return;}
+  if(e.target.closest('#openSnap')){openSnapMeal();return;}
   const del=e.target.closest('[data-del]');
   if(del){
     const id=del.getAttribute('data-del');

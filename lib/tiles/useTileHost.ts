@@ -225,7 +225,35 @@ export function useTileHost(
         return
       }
 
-      // Cross-tile READ — the host hands a tile another slot's saved data so
+      // Meal photo analysis — routed through /api/analyze, same shape as
+      // mentor above: the sealed tile hands over the downsized photo(s) and
+      // note, the host makes the owner-authenticated call. Errors carry the
+      // route's own human-readable message so the tile can show it as-is.
+      if (msg.type === 'meal') {
+        const payload = msg.payload && typeof msg.payload === 'object' ? msg.payload : null
+        if (!payload) {
+          src.postMessage({ source: 'vitality-host', type: 'meal:error', id: msg.id, reason: 'No photo attached.' }, '*')
+          return
+        }
+        try {
+          const r = await fetch('/api/analyze', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          })
+          const j = await r.json().catch(() => null)
+          if (r.ok && j && Array.isArray(j.items)) {
+            src.postMessage({ source: 'vitality-host', type: 'meal:result', id: msg.id, data: j }, '*')
+          } else {
+            src.postMessage({ source: 'vitality-host', type: 'meal:error', id: msg.id, reason: String(j?.error || 'Analysis failed.') }, '*')
+          }
+        } catch {
+          src.postMessage({ source: 'vitality-host', type: 'meal:error', id: msg.id, reason: 'Network error — check your connection.' }, '*')
+        }
+        return
+      }
+
+            // Cross-tile READ — the host hands a tile another slot's saved data so
       // tiles can react to each other client-side (e.g. Peak reshaping from the
       // Vitals recovery) with no /sweep and no connector. Read-only, the user's
       // OWN data, and whitelisted to the data slots (never 'vee' or internals).
