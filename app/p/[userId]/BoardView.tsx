@@ -135,6 +135,16 @@ async function proxyNetworkMessage(msg: { type: string; id?: string; [k: string]
     return
   }
 
+  // Same reasoning as mentor above: meal analysis is a paid, owner-only call,
+  // so a visitor gets a clear local answer instead of a raw auth error.
+  if (msg.type === 'meal') {
+    src.postMessage(
+      { source: 'vitality-host', type: 'meal:error', id: msg.id, reason: "Photo meal analysis only runs for the board's owner." },
+      '*',
+    )
+    return
+  }
+
   if (msg.type === 'spotify') {
     if (msg.action === 'connect') {
       // ?board=1 tells /api/spotify/authorize + callback to skip Supabase
@@ -220,7 +230,7 @@ function useBoardTileHost() {
         src.postMessage({ source: 'vitality-host', type: 'write:error', id: msg.id, reason: 'demo_read_only' }, '*')
         return
       }
-      if (msg.type === 'mentor' || msg.type === 'spotify') {
+      if (msg.type === 'mentor' || msg.type === 'spotify' || msg.type === 'meal') {
         proxyNetworkMessage(msg, src)
       }
     }
