@@ -81,6 +81,23 @@
   .leg-name{color:var(--fg);font-weight:500}
   .leg-val{color:var(--muted);font-variant-numeric:tabular-nums}
 
+  .lifts{display:flex;flex-direction:column;gap:14px;margin-top:18px}
+  .lift-card{border:1px solid var(--rule);border-radius:14px;padding:16px 16px 12px}
+  .lift-top{cursor:pointer}
+  .lift-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  .lift-name{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600}
+  .lift-key{width:8px;height:8px;border-radius:50%;flex:none}
+  .lift-now{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+  .lift-now b{color:var(--fg);font-size:17px;font-weight:700}
+  .lift-stats{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .lift-stats b{color:var(--fg);font-weight:600}
+  .lift-stats .up{color:var(--mint);font-weight:600}
+  .lift-stats .down{color:#e0767b;font-weight:600}
+  .lift-card .plot{margin-top:12px;aspect-ratio:600/170}
+  .varea{stroke:none;opacity:.1}
+  .sdot{stroke:none}
+  .prdot{fill:var(--gold);stroke:var(--bg);stroke-width:2}
+  .tip-pr{color:var(--gold);font-weight:700}
   .empty{text-align:center;color:var(--muted);font-size:13.5px;padding:34px 10px;line-height:1.6}
 
   .tip{position:absolute;transform:translate(-50%,-8px);top:0;background:var(--bg);border:1px solid var(--rule-strong);border-radius:11px;padding:9px 12px;pointer-events:none;opacity:0;transition:opacity .15s;white-space:nowrap;z-index:5}
@@ -342,16 +359,15 @@
   </div>
 
   <div class="sheet">
-    <div class="sheet-h">Compound progress</div>
+    <div class="sheet-h">Compound lifts</div>
+    <p class="sub" style="margin-top:4px">Your top set each session. Gold dots are PRs. Est. 1RM is a formula guess &mdash; never a number to attempt cold.</p>
     <div class="range" id="range"></div>
-    <div class="plotcard"><div class="plot" id="plot"></div></div>
-    <div class="legend" id="legend"></div>
+    <div class="lifts" id="lifts"></div>
   </div>
 
   <div class="sheet">
-    <div class="sheet-h">Personal records</div>
-    <p class="sub" style="margin-top:4px">Verified PR is the heaviest weight you've actually logged. Estimated 1RM is a formula guess from your best sets &mdash; never a number to attempt cold. Plateau, fatigue, and projection calls are pattern reads from your own numbers, not diagnoses.</p>
-    <div id="prBody" style="margin-top:14px"></div>
+    <div class="sheet-h">Accessory records</div>
+    <div id="prBody" style="margin-top:10px"></div>
   </div>
 
   <div class="sheet">
@@ -435,7 +451,7 @@
   }
   function compoundLifts(){ return allLifts().filter(l => l.tier === 1 && !l.hidden); }
 
-  // ---------- Compound progress chart ----------
+  // ---------- Compound lifts ----------
   function drawRange(){
     const el = document.getElementById('range');
     el.innerHTML = Object.keys(CH_RANGES).map(k =>
@@ -447,105 +463,137 @@
     });
   }
 
-  function renderPlot(){
-    const plot = document.getElementById('plot');
-    const legend = document.getElementById('legend');
+  // One card per compound lift: its own top-set line in real weight (not %
+  // change), so lifts at very different weights never squash each other.
+  const L_VB_W = 600, L_VB_H = 170, L_PADL = 46, L_PADR = 14, L_PADT = 14, L_PADB = 28;
+  function niceStep(span){
+    const raw = span / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const n = raw / mag;
+    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * mag;
+  }
+
+  function renderPlot(animate = true){
+    const body = document.getElementById('lifts');
     const lifts = compoundLifts();
-    if (!lifts.length){
-      plot.innerHTML = '<div class="empty">' + (SPLIT
-        ? 'Add a squat, bench, deadlift, overhead press, or weighted dip in Train to start tracking compound progress.'
-        : 'Open Train and finish at least one session — Velocity mirrors what Train saves.') + '</div>';
-      legend.innerHTML = '';
-      return;
-    }
     const rangeDays = CH_RANGES[STATE.active];
-    const series = lifts.map((lift, i) => {
-      const history = (lift.history || []).filter(h => !h.off && daysAgo(h.date) <= rangeDays)
+    const cards = lifts.map((lift, i) => {
+      const stats = liftPRStats(lift);
+      const sessions = (lift.history || []).filter(h => !h.off && sessionTop(h))
         .slice().sort((a, b) => a.date.localeCompare(b.date));
-      return { lift, color: COLORS[i % COLORS.length], history };
-    }).filter(s => s.history.length);
-    if (!series.length){
-      plot.innerHTML = '<div class="empty">Log a session on a compound lift in Train to see it here.</div>';
-      legend.innerHTML = '';
+      const pts = sessions.filter(h => daysAgo(h.date) <= rangeDays).map(h => {
+        const t = sessionTop(h);
+        return { date: h.date, w: t.w, r: t.r, pr: !!(stats && stats.prDates.has(h.date)) };
+      });
+      return { lift, color: COLORS[i % COLORS.length], stats, sessions, pts };
+    }).filter(c => c.sessions.length);
+    if (!cards.length){
+      body.innerHTML = '<div class="empty">' + (!SPLIT
+        ? 'Open Train and finish at least one session — Velocity mirrors what Train saves.'
+        : lifts.length ? 'Log a session on a compound lift in Train to see it here.'
+        : 'Add a squat, bench, deadlift, overhead press, or weighted dip in Train to start tracking compound progress.') + '</div>';
       return;
     }
-    series.forEach(s => {
-      const base = s.history[0].w;
-      s.pts = s.history.map(h => ({ date: h.date, kg: h.w, pct: base ? r1((h.w - base) / base * 100) : 0 }));
+    const charts = cards.map(liftChart);
+    body.innerHTML = cards.map((c, i) => liftCard(c, charts[i].svg)).join('');
+    body.querySelectorAll('[data-toggle]').forEach(el => el.onclick = () => {
+      const id = el.dataset.toggle;
+      if (STATE.prOpen.has(id)) STATE.prOpen.delete(id); else STATE.prOpen.add(id);
+      renderPlot(false);
     });
-    const allDates = Array.from(new Set(series.flatMap(s => s.pts.map(p => p.date)))).sort();
-    const oldestAgo = Math.max(...allDates.map(daysAgo));
-    const domain = STATE.active === 'ALL' ? Math.max(oldestAgo, 1) : Math.max(rangeDays, 1);
-    const X = k => CH_PADL + Math.min(1, Math.max(0, 1 - daysAgo(k) / domain)) * (CH_VB_W - CH_PADL - CH_PADR);
-    const pcts = series.flatMap(s => s.pts.map(p => p.pct)).concat([0]);
-    let lo = Math.floor(Math.min(...pcts) / 5) * 5, hi = Math.ceil(Math.max(...pcts) / 5) * 5;
-    if (hi - lo < 10){ hi = Math.max(hi, 5); lo = Math.min(lo, -5); }
-    const Y = pct => (CH_VB_H - CH_PADB) - (pct - lo) / (hi - lo) * (CH_VB_H - CH_PADB - CH_PADT);
-    const step = (hi - lo) <= 40 ? 10 : 20;
-    let svg = '<svg viewBox="0 0 ' + CH_VB_W + ' ' + CH_VB_H + '" preserveAspectRatio="none">';
-    for (let p = lo; p <= hi; p += step){
-      svg += '<line class="grid" x1="' + CH_PADL + '" y1="' + Y(p) + '" x2="' + (CH_VB_W - CH_PADR) + '" y2="' + Y(p) + '"/>';
-      svg += '<text class="axis" x="' + (CH_PADL - 10) + '" y="' + (Y(p) + 4) + '" text-anchor="end">' + (p > 0 ? '+' : '') + p + '%</text>';
-    }
-    series.forEach(s => {
-      const pts = s.pts.map(p => X(p.date) + ',' + Y(p.pct));
-      if (s.pts.length > 1) svg += '<polyline class="vline" points="' + pts.join(' ') + '" style="stroke:' + s.color + '"/>';
-      const last = s.pts[s.pts.length - 1];
-      svg += '<circle class="vdot" cx="' + X(last.date) + '" cy="' + Y(last.pct) + '" r="4" style="fill:' + s.color + '"/>';
-    });
-    svg += '<text class="xlab" x="' + CH_PADL + '" y="' + (CH_VB_H - 6) + '" text-anchor="start">' + label(allDates[0]) + '</text>';
-    svg += '<text class="xlab" x="' + (CH_VB_W - CH_PADR) + '" y="' + (CH_VB_H - 6) + '" text-anchor="end">today</text>';
-    svg += '</svg><div class="tip" id="tip"></div>';
-    plot.innerHTML = svg;
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!reduce){
-      plot.querySelectorAll('.vline').forEach(line => {
+    body.querySelectorAll('.plot').forEach((plot, i) => { if (cards[i].pts.length) wireScrub(plot, cards[i], charts[i].X); });
+    if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches){
+      body.querySelectorAll('.vline').forEach(line => {
         const L = line.getTotalLength();
         line.style.strokeDasharray = L; line.style.strokeDashoffset = L;
         requestAnimationFrame(() => { line.style.transition = 'stroke-dashoffset .85s cubic-bezier(.16,1,.3,1)'; line.style.strokeDashoffset = '0'; });
       });
     }
-    legend.innerHTML = series.map(s => {
-      const last = s.pts[s.pts.length - 1];
-      return '<div class="leg-row"><span class="leg-key" style="background:' + s.color + '"></span>' +
-        '<span class="leg-name">' + esc(s.lift.name) + '</span>' +
-        '<span class="leg-val">' + wDisp(last.kg) + ' ' + uLabel(s.lift.perHand) + ' &middot; ' + (last.pct >= 0 ? '+' : '') + last.pct + '%</span></div>';
-    }).join('');
-    wireScrub(series, allDates, X);
   }
 
-  let dragging = false;
-  function wireScrub(series, allDates, X){
-    const plot = document.getElementById('plot');
+  function liftCard(c, svg){
+    const { lift, stats, sessions, pts } = c;
+    const u = uLabel(lift.perHand);
+    const lastTop = sessionTop(sessions[sessions.length - 1]);
+    const bits = [];
+    if (stats && stats.pr) bits.push('PR <b>' + wDisp(stats.pr.w) + ' ' + u + ' &times; ' + stats.pr.r + '</b> &middot; ' + label(stats.pr.date));
+    if (stats && stats.est) bits.push('est. 1RM ~' + Math.round(wDisp(stats.est.e)) + ' ' + u);
+    if (pts.length > 1){
+      const d = r1(wDisp(pts[pts.length - 1].w) - wDisp(pts[0].w));
+      const span = STATE.active === 'ALL' ? 'all time' : 'in ' + STATE.active;
+      bits.push(d > 0 ? '<span class="up">&#9650; +' + d + ' ' + u + ' ' + span + '</span>'
+        : d < 0 ? '<span class="down">&#9660; ' + d + ' ' + u + ' ' + span + '</span>'
+        : 'flat ' + span);
+    }
+    const open = STATE.prOpen.has(lift.id);
+    const hist = stats && stats.timeline.length > 1 ? stats.timeline.map(t =>
+      '<div class="pr-hist-row"><span>' + label(t.date) + '</span><b>' + wDisp(t.w) + ' ' + u + ' &times; ' + t.r + '</b></div>').join('') : '';
+    const flags = liftInsights(lift, stats);
+    return '<div class="lift-card">' +
+      '<div class="lift-top"' + (hist ? ' data-toggle="' + esc(lift.id) + '"' : '') + '>' +
+        '<div class="lift-head"><span class="lift-name"><span class="lift-key" style="background:' + c.color + '"></span>' + esc(lift.name) + '</span>' +
+          (lastTop ? '<span class="lift-now">last &nbsp;<b>' + wDisp(lastTop.w) + '</b> ' + u + ' &times; ' + lastTop.r + '</span>' : '') + '</div>' +
+        '<div class="lift-stats">' + bits.map(b => '<span>' + b + '</span>').join('') + '</div>' +
+        (open && hist ? '<div class="pr-hist">' + hist + '</div>' : '') +
+      '</div>' +
+      '<div class="plot">' + svg + '</div>' +
+      (flags ? '<div class="pr-flags">' + flags.map(f => '<div class="pr-flag ' + f.kind + '">' + f.text + '</div>').join('') + '</div>' : '') +
+      (hist && !open ? '<div class="pr-hint">tap the name for PR history</div>' : '') +
+    '</div>';
+  }
+
+  function liftChart(c){
+    if (!c.pts.length) return { svg: '<div class="empty" style="padding:20px 10px">No sessions in this range.</div>', X: null };
+    const rangeDays = CH_RANGES[STATE.active];
+    const ws = c.pts.map(p => wDisp(p.w));
+    let lo = Math.min(...ws), hi = Math.max(...ws);
+    if (hi - lo < 1e-9){ lo -= 5; hi += 5; }
+    const step = niceStep(hi - lo);
+    lo = Math.max(0, Math.floor(lo / step) * step); hi = Math.ceil(hi / step) * step;
+    const oldestAgo = Math.max(...c.pts.map(p => daysAgo(p.date)));
+    const domain = STATE.active === 'ALL' ? Math.max(oldestAgo, 1) : Math.max(rangeDays, 1);
+    const X = k => L_PADL + Math.min(1, Math.max(0, 1 - daysAgo(k) / domain)) * (L_VB_W - L_PADL - L_PADR);
+    const base = L_VB_H - L_PADB;
+    const Y = w => base - (w - lo) / (hi - lo) * (base - L_PADT);
+    let svg = '<svg viewBox="0 0 ' + L_VB_W + ' ' + L_VB_H + '" preserveAspectRatio="none">';
+    for (let w = lo; w <= hi + 1e-9; w += step){
+      svg += '<line class="grid" x1="' + L_PADL + '" y1="' + Y(w) + '" x2="' + (L_VB_W - L_PADR) + '" y2="' + Y(w) + '"/>';
+      svg += '<text class="axis" x="' + (L_PADL - 10) + '" y="' + (Y(w) + 4) + '" text-anchor="end">' + r1(w) + '</text>';
+    }
+    const xy = c.pts.map(p => X(p.date) + ',' + Y(wDisp(p.w)));
+    if (c.pts.length > 1){
+      svg += '<polygon class="varea" points="' + X(c.pts[0].date) + ',' + base + ' ' + xy.join(' ') + ' ' + X(c.pts[c.pts.length - 1].date) + ',' + base + '" style="fill:' + c.color + '"/>';
+      svg += '<polyline class="vline" points="' + xy.join(' ') + '" style="stroke:' + c.color + '"/>';
+    }
+    c.pts.forEach(p => {
+      svg += p.pr
+        ? '<circle class="prdot" cx="' + X(p.date) + '" cy="' + Y(wDisp(p.w)) + '" r="4.5"/>'
+        : '<circle class="sdot" cx="' + X(p.date) + '" cy="' + Y(wDisp(p.w)) + '" r="2.5" style="fill:' + c.color + '"/>';
+    });
+    svg += '<text class="xlab" x="' + L_PADL + '" y="' + (L_VB_H - 6) + '" text-anchor="start">' + label(c.pts[0].date) + '</text>';
+    svg += '<text class="xlab" x="' + (L_VB_W - L_PADR) + '" y="' + (L_VB_H - 6) + '" text-anchor="end">today</text>';
+    svg += '</svg><div class="tip"></div>';
+    return { svg, X };
+  }
+
+  function wireScrub(plot, c, X){
+    const tip = plot.querySelector('.tip');
+    const u = uLabel(c.lift.perHand);
+    let dragging = false;
     const scrubAt = clientX => {
       const svg = plot.querySelector('svg'); if (!svg) return;
       const r = svg.getBoundingClientRect();
-      const vx = (clientX - r.left) / r.width * CH_VB_W;
-      let best = allDates[0], bd = Infinity;
-      allDates.forEach(d => { const dx = Math.abs(X(d) - vx); if (dx < bd){ bd = dx; best = d; } });
-      showTip(series, best, X);
+      const vx = (clientX - r.left) / r.width * L_VB_W;
+      let best = c.pts[0], bd = Infinity;
+      c.pts.forEach(p => { const dx = Math.abs(X(p.date) - vx); if (dx < bd){ bd = dx; best = p; } });
+      tip.innerHTML = '<div class="d">' + label(best.date) + (best.pr ? ' &middot; <span class="tip-pr">PR</span>' : '') + '</div>' +
+        '<div class="tip-row"><span class="tip-val">' + wDisp(best.w) + ' ' + u + ' &times; ' + best.r + '</span></div>';
+      tip.style.left = Math.min(85, Math.max(15, X(best.date) / L_VB_W * 100)) + '%';
+      tip.classList.add('on');
     };
     plot.onpointerdown = e => { dragging = true; scrubAt(e.clientX); };
     plot.onpointermove = e => { if (dragging || e.pointerType === 'mouse') scrubAt(e.clientX); };
     plot.onpointerup = () => { dragging = false; };
-    plot.onpointerleave = () => { dragging = false; const t = document.getElementById('tip'); if (t) t.classList.remove('on'); };
-  }
-  function valueAt(pts, dateKey){
-    let v = null;
-    for (const p of pts){ if (p.date <= dateKey) v = p; else break; }
-    return v;
-  }
-  function showTip(series, dateKey, X){
-    const tip = document.getElementById('tip'); if (!tip) return;
-    const rows = series.map(s => {
-      const v = valueAt(s.pts, dateKey);
-      const val = v ? (v.pct >= 0 ? '+' : '') + v.pct + '%' : '&mdash;';
-      return '<div class="tip-row"><span class="tip-key" style="background:' + s.color + '"></span>' +
-        '<span class="tip-name">' + esc(s.lift.name) + '</span><span class="tip-val">' + val + '</span></div>';
-    }).join('');
-    tip.innerHTML = '<div class="d">' + label(dateKey) + '</div>' + rows;
-    tip.style.left = (X(dateKey) / CH_VB_W * 100) + '%';
-    tip.classList.add('on');
+    plot.onpointerleave = () => { dragging = false; tip.classList.remove('on'); };
   }
 
   // ---------- Personal records ----------
@@ -588,7 +636,7 @@
       const e = est1RM(row.w, row.r);
       if (!est || e > est.e) est = { e, date: row.date, w: row.w, r: row.r };
     });
-    return { pr, prevPr, timeline: timeline.slice(-6).reverse(), est };
+    return { pr, prevPr, timeline: timeline.slice(-6).reverse(), est, prDates: new Set(timeline.slice(1).map(t => t.date)) };
   }
 
   // Plateau/fatigue/regression/safety are deterministic reads of the numbers
@@ -671,7 +719,7 @@
       }
     }
     if (projection){
-      flags.push({ kind: 'info', text: 'At your current pace, projected around <b>' + wDisp(projection.kg) + ' ' + uLabel(lift.perHand) + '</b> in about a month &mdash; an estimate from your trend, not a promise.' });
+      flags.push({ kind: 'info', text: 'At your current pace, projected around <b>' + Math.round(wDisp(projection.kg)) + ' ' + uLabel(lift.perHand) + '</b> in about a month &mdash; an estimate from your trend, not a promise.' });
     }
 
     return flags.length ? flags : null;
@@ -679,11 +727,12 @@
 
   function renderPR(){
     const body = document.getElementById('prBody');
-    const lifts = allLifts().slice().sort((a, b) => (a.tier - b.tier) || a.name.localeCompare(b.name));
+    // compounds get their own card above — this list is everything else
+    const lifts = allLifts().filter(l => !(l.tier === 1 && !l.hidden)).sort((a, b) => a.name.localeCompare(b.name));
     const entries = lifts.map(l => ({ lift: l, stats: liftPRStats(l) })).filter(e => e.stats);
     if (!entries.length){
       body.innerHTML = '<div class="empty">' + (SPLIT
-        ? 'Log and finish a session in Train to start tracking PRs here.'
+        ? 'Accessory lifts you log in Train show their PRs here.'
         : 'Open Train and finish at least one session — Velocity mirrors what Train saves.') + '</div>';
       return;
     }
@@ -701,10 +750,10 @@
       const histRows = timeline.length > 1 ? timeline.map(t =>
         '<div class="pr-hist-row"><span>' + label(t.date) + '</span><b>' + wDisp(t.w) + ' ' + u + ' &times; ' + t.r + '</b></div>'
       ).join('') : '';
-      const flags = liftInsights(lift, stats);
-      const flagRows = flags ? '<div class="pr-flags">' + flags.map(f => '<div class="pr-flag ' + f.kind + '">' + f.text + '</div>').join('') + '</div>' : '';
+      const flags = (liftInsights(lift, stats) || []).filter(f => f.kind === 'alert');
+      const flagRows = flags.length ? '<div class="pr-flags">' + flags.map(f => '<div class="pr-flag ' + f.kind + '">' + f.text + '</div>').join('') + '</div>' : '';
       return '<div class="pr-row" data-toggle="' + lift.id + '">' +
-        '<div class="pr-top"><span class="pr-name">' + (lift.tier === 1 ? '<span class="pr-tier"></span>' : '') + esc(lift.name) + '</span>' +
+        '<div class="pr-top"><span class="pr-name">' + esc(lift.name) + '</span>' +
           '<span class="pr-main"><b>' + wDisp(pr.w) + ' ' + u + '</b> &times; ' + pr.r + ' &middot; ' + label(pr.date) + '</span></div>' +
         '<div class="pr-sub">' + delta +
           (est ? '<span class="pr-est">est. 1RM ~' + wDisp(est.e) + ' ' + u + '</span>' : '') +
