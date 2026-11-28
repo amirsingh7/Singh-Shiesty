@@ -27,7 +27,7 @@ export interface Grounded {
   sourceName: string
 }
 
-const FETCH_TIMEOUT_MS = 4000
+const FETCH_TIMEOUT_MS = 6000
 const cache = new Map<string, Grounded | null>()
 
 // USDA nutrient ids: energy (kcal), protein, fat, carbohydrate. Foundation
@@ -54,21 +54,44 @@ function round1(n: number): number {
 
 const COOKED_WORDS = ['cooked', 'grilled', 'roasted', 'baked', 'fried', 'boiled', 'steamed', 'sauteed', 'sautéed', 'broiled', 'braised', 'poached', 'stewed', 'scrambled']
 const DRY_WORDS = ['dry', 'uncooked', 'dehydrated', 'powder', 'instant', 'mix', 'flour', 'concentrate', 'freeze-dried']
+// dry-heat methods are interchangeable in the databases ("baked, broiled, or roasted")
+const DRY_HEAT = ['roasted', 'baked', 'broiled', 'grilled', 'rotisserie']
+// a description word that changes the food when the query didn't ask for it
+const STOP_WORDS = ['with', 'without', 'and', 'or', 'in', 'of', 'the', 'a', 'on']
+const MODIFIER_WORDS = ['pickled', 'canned', 'frozen', 'green', 'breaded', 'battered', 'sweetened', 'candied', 'dried', 'fried', 'creamed', 'stewed']
 
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean)
 
 /** Higher is better; -Infinity rejects the candidate outright. */
 function scoreCandidate(query: string, description: string, m: Macros, estimate: Macros): number {
   const q = words(query)
+  const qSet = new Set(q.map((w) => w.replace(/s$/, '')))
   const d = words(description)
-  const dSet = new Set(d)
+  const dSet = new Set(d.map((w) => w.replace(/s$/, '')))
   const cookedQuery = q.some((w) => COOKED_WORDS.includes(w))
-  if (cookedQuery && dSet.has('raw')) return -Infinity
-  if (DRY_WORDS.some((w) => dSet.has(w) && !q.includes(w))) return -Infinity
+  // "from raw" describes how a cooked FNDDS food was prepared, not a raw food
+  const raw = (dSet.has('raw') && !/\bfrom raw\b/i.test(description)) || dSet.has('unprepared')
+  if (cookedQuery && raw) return -Infinity
+  if (DRY_WORDS.some((w) => dSet.has(w) && !qSet.has(w))) return -Infinity
   if (!plausible(m, estimate)) return -Infinity
-  const overlap = q.filter((w) => dSet.has(w) || dSet.has(w.replace(/s$/, ''))).length / Math.max(1, q.length)
-  // shorter, more generic descriptions beat long compound dishes at equal overlap
-  return overlap - d.length * 0.01
+  // the food itself must match — a shared cooking word alone ("steamed") is
+  // how "broccoli steamed" would otherwise land on steamed oysters
+  const foodWords = [...qSet].filter((w) => !COOKED_WORDS.includes(w) && !STOP_WORDS.includes(w))
+  if (foodWords.length && !foodWords.some((w) => dSet.has(w))) return -Infinity
+
+  const recall = [...qSet].filter((w) => dSet.has(w)).length / Math.max(1, qSet.size)
+  const precision = [...dSet].filter((w) => qSet.has(w)).length / Math.max(1, dSet.size)
+  let score = recall + precision * 0.5
+  if (cookedQuery) {
+    const qMethods = q.filter((w) => COOKED_WORDS.includes(w))
+    if (d.some((w) => COOKED_WORDS.includes(w))) score += 0.3
+    const sameMethod = qMethods.some((w) => dSet.has(w) || (DRY_HEAT.includes(w) && d.some((x) => DRY_HEAT.includes(x))))
+    if (sameMethod) score += 0.2
+  }
+  for (const w of MODIFIER_WORDS) if (dSet.has(w) && !qSet.has(w)) score -= 0.4
+  // among plausible candidates, prefer the one closest to the expected density
+  if (estimate.cal >= 60 && m.cal > 0) score -= 0.5 * Math.abs(Math.log(m.cal / estimate.cal))
+  return score
 }
 
 /**
@@ -104,13 +127,25 @@ function usdaMacros(food: UsdaFood): Macros | null {
   return { cal: round1(Math.max(0, cal)), p: round1(Math.max(0, p)), c: round1(Math.max(0, c)), f: round1(Math.max(0, f)) }
 }
 
+/** Up to 3 tries: USDA's search intermittently answers with an nginx 400 page that succeeds on resend. */
 async function fetchJson(url: string, headers?: Record<string, string>): Promise<unknown> {
-  const r = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), cache: 'no-store' })
-  if (!r.ok) throw new Error(`HTTP ${r.status}`)
-  return r.json()
+  let lastErr: unknown
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 250 * attempt))
+    try {
+      const r = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), cache: 'no-store' })
+      if (r.status === 429) throw new Error('HTTP 429') // rate-limited: retrying won't help
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      return await r.json()
+    } catch (err) {
+      lastErr = err
+      if (err instanceof Error && err.message === 'HTTP 429') break
+    }
+  }
+  throw lastErr
 }
 
-export async function lookupUsda(query: string, estimate: Macros): Promise<Grounded | null> {
+async function searchUsda(query: string, scoreQuery: string, estimate: Macros): Promise<Grounded | null> {
   const key = process.env.USDA_API_KEY || 'DEMO_KEY'
   // Survey (FNDDS) describes foods as eaten ("grilled, skin not eaten"), which
   // matches what a photo shows; Foundation / SR Legacy cover raw ingredients.
@@ -124,13 +159,31 @@ export async function lookupUsda(query: string, estimate: Macros): Promise<Groun
   for (const food of j.foods || []) {
     const m = usdaMacros(food)
     if (!m) continue
-    const score = scoreCandidate(query, food.description || '', m, estimate)
+    const score = scoreCandidate(scoreQuery, food.description || '', m, estimate)
     if (score === -Infinity) continue
     if (!best || score > best.score) {
       best = { score, g: { per100g: m, source: 'usda', sourceName: `${food.description} (USDA ${food.dataType})` } }
     }
   }
   return best ? best.g : null
+}
+
+/**
+ * The full query first; if USDA errors (some phrasings return HTTP 400) or
+ * nothing plausible matches, once more with the cooking method dropped
+ * ("onions roasted" → "onions") — the estimate check still guards the result.
+ */
+export async function lookupUsda(query: string, estimate: Macros): Promise<Grounded | null> {
+  try {
+    const g = await searchUsda(query, query, estimate)
+    if (g) return g
+  } catch {
+    // fall through to the simpler query
+  }
+  const simpler = words(query).filter((w) => !COOKED_WORDS.includes(w)).join(' ')
+  if (!simpler || simpler === words(query).join(' ')) return null
+  // still scored against the full query, so "broccoli steamed" can't land on raw broccoli
+  return searchUsda(simpler, query, estimate)
 }
 
 interface OffHit {
