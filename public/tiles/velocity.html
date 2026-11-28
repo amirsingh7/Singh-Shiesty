@@ -98,6 +98,15 @@
   .sdot{stroke:none}
   .prdot{fill:var(--gold);stroke:var(--bg);stroke-width:2}
   .tip-pr{color:var(--gold);font-weight:700}
+  .acc-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;background:none;border:none;padding:0;color:var(--fg);font-family:var(--sans);cursor:pointer;text-align:left}
+  .acc-meta{font-size:12px;color:var(--muted);font-weight:600}
+  .acc-meta::after{content:'\25B8';display:inline-block;margin-left:8px;transition:transform .2s}
+  .acc-toggle.open .acc-meta::after{transform:rotate(90deg)}
+  #prBody{margin-top:10px}
+  .acc-row{padding:10px 0;border-bottom:1px solid var(--rule)}
+  .acc-row[data-toggle]{cursor:pointer}
+  .acc-row:last-child{border-bottom:none}
+  .acc-caret{color:var(--muted);font-size:10px;margin-left:2px}
   .empty{text-align:center;color:var(--muted);font-size:13.5px;padding:34px 10px;line-height:1.6}
 
   .tip{position:absolute;transform:translate(-50%,-8px);top:0;background:var(--bg);border:1px solid var(--rule-strong);border-radius:11px;padding:9px 12px;pointer-events:none;opacity:0;transition:opacity .15s;white-space:nowrap;z-index:5}
@@ -110,6 +119,15 @@
 
   .log{margin-top:26px}
   .log-day{margin-top:20px}
+  .log-month{border-bottom:1px solid var(--rule)}
+  .log-month:last-child{border-bottom:none}
+  .log-month-h{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;background:none;border:none;padding:14px 0;color:var(--fg);font-family:var(--sans);cursor:pointer;text-align:left}
+  .log-month-name{font-size:15px;font-weight:600}
+  .log-month-n{font-size:12px;color:var(--muted);font-weight:600}
+  .log-month-n::after{content:'\25B8';display:inline-block;margin-left:8px;transition:transform .2s}
+  .log-month-h.open .log-month-n::after{transform:rotate(90deg)}
+  .log-month-h.open + .log-day{margin-top:4px}
+  .log-month .log-day:last-child{padding-bottom:16px}
   .log-day:first-child{margin-top:0}
   .log-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--rule)}
   .log-date{font-family:var(--mono);text-transform:uppercase;letter-spacing:.14em;font-size:11px;font-weight:600;color:var(--muted)}
@@ -160,18 +178,6 @@
   .pr-flag.info{background:rgba(249, 115, 22,.08);border:1px solid rgba(249, 115, 22,.25);color:var(--muted-strong)}
   .pr-flag b{color:var(--fg)}
 
-  .vol-stats{display:flex;gap:14px;flex-wrap:wrap}
-  .vol-stat{flex:1;min-width:130px;background:rgba(245, 237, 226,.03);border:1px solid var(--rule);border-radius:12px;padding:14px}
-  .vol-stat-k{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
-  .vol-stat-v{font-family:var(--serif);font-size:22px;margin-top:6px}
-  .vol-stat-d{font-size:12px;color:var(--muted);margin-top:4px}
-  .vol-stat-d.up{color:var(--mint)}
-  .vol-stat-d.down{color:var(--rose)}
-  .vol-bars{display:flex;align-items:flex-end;gap:6px;height:86px;margin-top:22px}
-  .vol-bar-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
-  .vol-bar{width:100%;max-width:24px;background:var(--mint);border-radius:4px 4px 0 0;min-height:2px;transition:height .6s var(--ease)}
-  .vol-bar-col.now .vol-bar{background:var(--gold)}
-  .vol-bar-lab{margin-top:7px;font-size:9.5px;color:var(--muted);font-family:var(--mono);text-transform:uppercase;letter-spacing:.04em}
 
   .footnote{text-align:center;color:var(--muted);font-size:11.5px;margin-top:26px;opacity:.8}
 
@@ -359,26 +365,20 @@
   </div>
 
   <div class="sheet">
-    <div class="sheet-h">Compound lifts</div>
+    <div class="sheet-h">Squat &middot; Bench &middot; Deadlift</div>
     <p class="sub" style="margin-top:4px">Your top set each session. Gold dots are PRs. Est. 1RM is a formula guess &mdash; never a number to attempt cold.</p>
     <div class="range" id="range"></div>
     <div class="lifts" id="lifts"></div>
   </div>
 
   <div class="sheet">
-    <div class="sheet-h">Accessory records</div>
-    <div id="prBody" style="margin-top:10px"></div>
-  </div>
-
-  <div class="sheet">
-    <div class="sheet-h">Training volume</div>
-    <p class="sub" style="margin-top:4px">Total weight moved (weight &times; reps, every completed set, every lift).</p>
-    <div id="volBody" style="margin-top:16px"></div>
+    <button class="acc-toggle" id="accToggle" type="button"><span class="sheet-h">Accessory records</span><span class="acc-meta" id="accMeta"></span></button>
+    <div id="prBody" hidden></div>
   </div>
 
   <div class="sheet log">
     <div class="sheet-h">Workout log</div>
-    <div id="logBody" style="margin-top:18px"></div>
+    <div id="logBody" style="margin-top:8px"></div>
   </div>
 
   <p class="footnote">Mirrors Train's saved data &middot; deleting a day writes back to Train</p>
@@ -449,7 +449,31 @@
     }));
     return out;
   }
-  function compoundLifts(){ return allLifts().filter(l => l.tier === 1 && !l.hidden); }
+  // Velocity charts exactly three lifts, matched by NAME (Train lets you name
+  // lifts anything). Variants that aren't the same movement are left out, and
+  // same-movement duplicates — e.g. "Squat" logged on two different days —
+  // merge into one card so each lift has a single history.
+  const BIG3 = [
+    { id: 'big3-squat', name: 'Squat', test: n => /squat/.test(n) && !/front|goblet|split|bulgarian|hack|smith|jump|sissy|pistol|belt|zercher|overhead|leg press/.test(n) },
+    { id: 'big3-bench', name: 'Flat Bench', test: n => /bench/.test(n) && !/incline|decline|close|dumbbell|\bdb\b|smith|machine|dip|row/.test(n) },
+    { id: 'big3-deadlift', name: 'Deadlift', test: n => /dead\s*-?lift/.test(n) && !/romanian|rdl|stiff|single|trap|hex|deficit|rack|block/.test(n) },
+  ];
+  const isBig3 = l => BIG3.some(b => b.test(String(l.name || '').toLowerCase()));
+  function compoundLifts(){
+    return BIG3.map(b => {
+      const matches = allLifts().filter(l => b.test(String(l.name || '').toLowerCase()));
+      if (!matches.length) return null;
+      const byDate = new Map();
+      matches.forEach(l => (l.history || []).forEach(h => {
+        const cur = byDate.get(h.date);
+        if (!cur){ byDate.set(h.date, Object.assign({}, h, { sets: (h.sets || []).slice() })); return; }
+        cur.sets = cur.sets.concat(h.sets && h.sets.length ? h.sets : [{ w: h.w, r: h.r }]);
+        cur.w = Math.max(cur.w || 0, h.w || 0);
+        cur.off = cur.off && h.off;
+      }));
+      return { id: b.id, name: b.name, tier: 1, perHand: matches[0].perHand, history: Array.from(byDate.values()) };
+    }).filter(Boolean);
+  }
 
   // ---------- Compound lifts ----------
   function drawRange(){
@@ -489,8 +513,8 @@
     if (!cards.length){
       body.innerHTML = '<div class="empty">' + (!SPLIT
         ? 'Open Train and finish at least one session — Velocity mirrors what Train saves.'
-        : lifts.length ? 'Log a session on a compound lift in Train to see it here.'
-        : 'Add a squat, bench, deadlift, overhead press, or weighted dip in Train to start tracking compound progress.') + '</div>';
+        : lifts.length ? 'Log a squat, flat bench, or deadlift session in Train to see it here.'
+        : 'Add a squat, flat bench, or deadlift in Train to start tracking them here.') + '</div>';
       return;
     }
     const charts = cards.map(liftChart);
@@ -725,11 +749,18 @@
     return flags.length ? flags : null;
   }
 
+  // One compact line per accessory lift, tucked behind a single toggle so it
+  // doesn't push the workout log down. Tap a lift for its PR history.
   function renderPR(){
     const body = document.getElementById('prBody');
-    // compounds get their own card above — this list is everything else
-    const lifts = allLifts().filter(l => !(l.tier === 1 && !l.hidden)).sort((a, b) => a.name.localeCompare(b.name));
+    const toggle = document.getElementById('accToggle');
+    const meta = document.getElementById('accMeta');
+    const lifts = allLifts().filter(l => !isBig3(l)).sort((a, b) => a.name.localeCompare(b.name));
     const entries = lifts.map(l => ({ lift: l, stats: liftPRStats(l) })).filter(e => e.stats);
+    toggle.onclick = () => { STATE.accOpen = !STATE.accOpen; renderPR(); };
+    toggle.classList.toggle('open', !!STATE.accOpen);
+    meta.textContent = entries.length + ' lift' + (entries.length === 1 ? '' : 's');
+    body.hidden = !STATE.accOpen;
     if (!entries.length){
       body.innerHTML = '<div class="empty">' + (SPLIT
         ? 'Accessory lifts you log in Train show their PRs here.'
@@ -738,29 +769,17 @@
     }
     body.innerHTML = entries.map(({ lift, stats }) => {
       const u = uLabel(lift.perHand);
-      const { pr, prevPr, timeline, est } = stats;
+      const { pr, timeline } = stats;
       const open = STATE.prOpen.has(lift.id);
-      let delta = '<span class="pr-delta">first logged PR</span>';
-      if (prevPr){
-        const absD = r1(wDisp(pr.w) - wDisp(prevPr.w));
-        const pctD = r1((pr.w - prevPr.w) / prevPr.w * 100);
-        if (absD > 0) delta = '<span class="pr-delta up">&#9650; +' + absD + ' ' + u + ' (+' + pctD + '%)</span> since ' + label(prevPr.date);
-        else delta = '<span class="pr-delta">tied at ' + wDisp(pr.w) + ' ' + u + '</span>, more reps than before, since ' + label(prevPr.date);
-      }
       const histRows = timeline.length > 1 ? timeline.map(t =>
         '<div class="pr-hist-row"><span>' + label(t.date) + '</span><b>' + wDisp(t.w) + ' ' + u + ' &times; ' + t.r + '</b></div>'
       ).join('') : '';
       const flags = (liftInsights(lift, stats) || []).filter(f => f.kind === 'alert');
-      const flagRows = flags.length ? '<div class="pr-flags">' + flags.map(f => '<div class="pr-flag ' + f.kind + '">' + f.text + '</div>').join('') + '</div>' : '';
-      return '<div class="pr-row" data-toggle="' + lift.id + '">' +
-        '<div class="pr-top"><span class="pr-name">' + esc(lift.name) + '</span>' +
+      return '<div class="acc-row"' + (histRows ? ' data-toggle="' + esc(lift.id) + '"' : '') + '>' +
+        '<div class="pr-top"><span class="pr-name">' + esc(lift.name) + (histRows ? '<span class="acc-caret">' + (open ? '&#9662;' : '&#9656;') + '</span>' : '') + '</span>' +
           '<span class="pr-main"><b>' + wDisp(pr.w) + ' ' + u + '</b> &times; ' + pr.r + ' &middot; ' + label(pr.date) + '</span></div>' +
-        '<div class="pr-sub">' + delta +
-          (est ? '<span class="pr-est">est. 1RM ~' + wDisp(est.e) + ' ' + u + '</span>' : '') +
-        '</div>' +
-        flagRows +
+        (flags.length ? '<div class="pr-flags">' + flags.map(f => '<div class="pr-flag alert">' + f.text + '</div>').join('') + '</div>' : '') +
         (open && histRows ? '<div class="pr-hist">' + histRows + '</div>' : '') +
-        (histRows && !open ? '<div class="pr-hint">tap for PR history</div>' : '') +
       '</div>';
     }).join('');
     body.querySelectorAll('[data-toggle]').forEach(row => row.onclick = () => {
@@ -789,40 +808,6 @@
   }
   const fmtVol = n => n.toLocaleString('en-US');
 
-  function renderVolume(){
-    const body = document.getElementById('volBody');
-    if (!SPLIT || !allLifts().some(l => (l.history || []).length)){
-      body.innerHTML = '<div class="empty">' + (SPLIT
-        ? 'Log and finish a session in Train to start tracking volume here.'
-        : 'Open Train and finish at least one session — Velocity mirrors what Train saves.') + '</div>';
-      return;
-    }
-    const u = UNIT;
-    const thisWeek = volumeInRange(dateKeyOffset(6), dateKeyOffset(0));
-    const lastWeek = volumeInRange(dateKeyOffset(13), dateKeyOffset(7));
-    const thisMonth = volumeInRange(dateKeyOffset(29), dateKeyOffset(0));
-    const lastMonth = volumeInRange(dateKeyOffset(59), dateKeyOffset(30));
-    const deltaLine = (cur, prior) => {
-      if (!prior) return '<span class="vol-stat-d">no prior period to compare</span>';
-      const pct = r1((cur - prior) / prior * 100);
-      const cls = pct > 0 ? 'up' : pct < 0 ? 'down' : '';
-      const arrow = pct > 0 ? '&#9650; +' : pct < 0 ? '&#9660; ' : '';
-      return '<span class="vol-stat-d ' + cls + '">' + arrow + pct + '% vs prior period</span>';
-    };
-    const weeks = [];
-    for (let i = 7; i >= 0; i--){
-      weeks.push({ now: i === 0, label: i === 0 ? 'this wk' : (i + 1) + 'wk ago', vol: volumeInRange(dateKeyOffset(i * 7 + 6), dateKeyOffset(i * 7)) });
-    }
-    const maxVol = Math.max(...weeks.map(w => w.vol), 1);
-    body.innerHTML =
-      '<div class="vol-stats">' +
-        '<div class="vol-stat"><div class="vol-stat-k">This week</div><div class="vol-stat-v">' + fmtVol(thisWeek) + ' ' + u + '</div>' + deltaLine(thisWeek, lastWeek) + '</div>' +
-        '<div class="vol-stat"><div class="vol-stat-k">This month</div><div class="vol-stat-v">' + fmtVol(thisMonth) + ' ' + u + '</div>' + deltaLine(thisMonth, lastMonth) + '</div>' +
-      '</div>' +
-      '<div class="vol-bars">' + weeks.map(w =>
-        '<div class="vol-bar-col' + (w.now ? ' now' : '') + '"><div class="vol-bar" style="height:' + Math.max(2, Math.round(w.vol / maxVol * 100)) + '%" title="' + fmtVol(w.vol) + ' ' + u + '"></div><div class="vol-bar-lab">' + w.label + '</div></div>'
-      ).join('') + '</div>';
-  }
 
   // ---------- Workout log ----------
   // Deleting a day writes back into Train's own store (cross-tile WRITE, a
@@ -848,7 +833,7 @@
       await window.Vitality.write('train', 'vitality.logger.v4', JSON.stringify(mutated));
       SPLIT = mutated;
       STATE.confirmDate = null; STATE.busy = false; STATE.err = null;
-      renderPlot(); renderPR(); renderVolume(); renderLog();
+      renderPlot(); renderPR(); renderLog();
     } catch (e) {
       STATE.busy = false;
       STATE.err = 'Couldn’t delete' + (e && e.message ? ' (' + e.message + ')' : '') + ' — try again';
@@ -902,7 +887,7 @@
       await window.Vitality.write('train', 'vitality.logger.v4', JSON.stringify(mutated));
       SPLIT = mutated;
       STATE.editDate = null; STATE.editRows = null; STATE.busy = false; STATE.err = null;
-      renderPlot(); renderPR(); renderVolume(); renderLog();
+      renderPlot(); renderPR(); renderLog();
     } catch (e) {
       STATE.busy = false;
       STATE.err = 'Couldn’t save' + (e && e.message ? ' (' + e.message + ')' : '') + ' — try again';
@@ -932,12 +917,12 @@
       body.innerHTML = '<div class="empty">No sessions logged yet. Finish a session in Train and it lands here.</div>';
       return;
     }
-    body.innerHTML = dates.map(date => {
+    const dayHtml = date => {
       const editing = STATE.editDate === date;
       const rows = editing
         ? STATE.editRows.map((row, i) =>
             '<div class="log-row"><span class="log-name">' +
-              (row.tier === 1 ? '<span class="log-tier"></span>' : '') +
+              (isBig3(row) ? '<span class="log-tier"></span>' : '') +
               esc(row.name) + '</span>' +
             '<span class="log-editvals">' +
               '<input class="edit-inp" type="number" step="any" inputmode="decimal" data-idx="' + i + '" data-f="w" value="' + row.w + '">' +
@@ -949,7 +934,7 @@
           ).join('')
         : byDate.get(date).map(e =>
             '<div class="log-row"><span class="log-name">' +
-              (e.tier === 1 ? '<span class="log-tier"></span>' : '') +
+              (isBig3(e) ? '<span class="log-tier"></span>' : '') +
               esc(e.name) + '</span>' +
             '<span class="log-val"><b>' + wDisp(e.kg) + ' ' + uLabel(e.perHand) + '</b> &times; ' + e.reps + ' &middot; ' + e.sets + ' set' + (e.sets > 1 ? 's' : '') + '</span></div>'
           ).join('');
@@ -976,7 +961,34 @@
           '</div></div>';
       }
       return '<div class="log-day">' + head + rows + '</div>';
+    };
+    // Month by month, newest first — only the latest month starts open so the
+    // log never turns into an endless scroll. A day being edited or confirmed
+    // for delete always keeps its month open.
+    const months = [];
+    dates.forEach(d => {
+      const key = d.slice(0, 7);
+      if (!months.length || months[months.length - 1].key !== key) months.push({ key, dates: [] });
+      months[months.length - 1].dates.push(d);
+    });
+    if (!STATE.logOpen) STATE.logOpen = new Set([months[0].key]);
+    [STATE.editDate, STATE.confirmDate].forEach(d => { if (d) STATE.logOpen.add(d.slice(0, 7)); });
+    body.innerHTML = months.map(m => {
+      const open = STATE.logOpen.has(m.key);
+      const name = parseDate(m.key + '-01').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      return '<div class="log-month">' +
+        '<button class="log-month-h' + (open ? ' open' : '') + '" data-month="' + m.key + '" type="button">' +
+          '<span class="log-month-name">' + name + '</span>' +
+          '<span class="log-month-n">' + m.dates.length + ' session' + (m.dates.length === 1 ? '' : 's') + '</span>' +
+        '</button>' +
+        (open ? m.dates.map(dayHtml).join('') : '') +
+      '</div>';
     }).join('');
+    body.querySelectorAll('[data-month]').forEach(b => b.onclick = () => {
+      const k = b.dataset.month;
+      if (STATE.logOpen.has(k)) STATE.logOpen.delete(k); else STATE.logOpen.add(k);
+      renderLog();
+    });
     body.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => { STATE.confirmDate = b.dataset.ask; STATE.editDate = null; STATE.editRows = null; STATE.err = null; renderLog(); });
     body.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => { STATE.confirmDate = null; STATE.err = null; renderLog(); });
     body.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteDay(b.dataset.del));
@@ -1267,7 +1279,7 @@ ${revealCSS}`;
   drawRange();
   renderPlot();
   renderPR();
-  renderVolume();
+ 
   renderLog();
   initCoach();
 })();
