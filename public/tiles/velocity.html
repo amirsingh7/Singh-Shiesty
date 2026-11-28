@@ -454,7 +454,7 @@
   // same-movement duplicates — e.g. "Squat" logged on two different days —
   // merge into one card so each lift has a single history.
   const BIG3 = [
-    { id: 'big3-squat', name: 'Squat', test: n => /squat/.test(n) && !/front|goblet|split|bulgarian|hack|smith|jump|sissy|pistol|belt|zercher|overhead|leg press/.test(n) },
+    { id: 'big3-squat', name: 'Barbell Back Squat', test: n => /squat/.test(n) && !/front|goblet|split|bulgarian|hack|smith|jump|sissy|pistol|belt|zercher|overhead|leg press/.test(n) },
     { id: 'big3-bench', name: 'Flat Bench', test: n => /bench/.test(n) && !/incline|decline|close|dumbbell|\bdb\b|smith|machine|dip|row/.test(n) },
     { id: 'big3-deadlift', name: 'Deadlift', test: n => /dead\s*-?lift/.test(n) && !/romanian|rdl|stiff|single|trap|hex|deficit|rack|block/.test(n) },
   ];
