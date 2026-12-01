@@ -148,6 +148,19 @@
   .mealDel{flex:none;background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;padding:2px 6px;border-radius:6px;transition:color .2s,background .2s}
   .mealDel:hover{color:#e0767b;background:rgba(224,118,123,.1)}
   .emptyLog{text-align:left;color:var(--muted);font-size:12.5px;padding:16px 0}
+  .histSection{margin-top:30px;text-align:left}
+  .histMonthBtn{width:100%;display:flex;align-items:center;justify-content:space-between;background:none;border:none;border-bottom:1px solid var(--border);cursor:pointer;padding:14px 0;color:#F8FAFC}
+  .histMonthLabel{font-size:15px;font-weight:700}
+  .histMonthMeta{font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--muted);display:flex;align-items:center;gap:6px}
+  .histDayHead{display:flex;align-items:center;justify-content:space-between;padding:12px 0 8px;border-bottom:1px solid var(--border)}
+  .histDayDate{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+  .histDayTot{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;color:var(--muted);text-align:right}
+  .histRow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.04)}
+  .histRow:last-child{border-bottom:none}
+  .histMain{flex:1;min-width:0}
+  .histName{font-size:13px;color:#F8FAFC;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .histMeta{font-family:var(--mono);font-size:9.5px;color:var(--muted);margin-top:2px}
+  .histCal{font-family:var(--serif);font-style:normal;font-weight:700;font-size:14px;color:var(--brand);flex:none}
 
   /* overlay: add-food + targets, shared shell */
   .overlay{position:fixed;inset:0;z-index:50;display:none;align-items:flex-end;justify-content:center;
@@ -460,7 +473,54 @@ function renderMacrosBody(){
     +'</div>'
     +'<div class="logHead"><span class="logTitle">today\'s meals</span><div class="logBtns"><button class="addFoodBtn" id="openSnap">&#128247; snap meal</button><button class="addFoodBtn" id="openAddFood">+ log food</button></div></div>'
     +'<div class="mealList">'+(rows||'<div class="emptyLog">Nothing logged yet today.</div>')+'</div>'
-    +'<p class="foot">snapped meals: AI portions, USDA macros · logged foods: built-in values · edit anything</p>';
+    +'<p class="foot">snapped meals: AI portions, USDA macros · logged foods: built-in values · edit anything</p>'
+    +renderHistory();
+}
+
+const openHistMonths=new Set();
+function monthKey(d){const[y,m]=d.split('-');return new Date(+y,(+m||1)-1,1).toLocaleDateString('en-US',{month:'long',year:'numeric'});}
+function dayOfWeekFull(d){const[y,m,dd]=d.split('-').map(Number);return new Date(y,(m||1)-1,dd||1).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',year:'numeric'}).toUpperCase();}
+function renderHistory(){
+  const meals=store.meals||{};
+  const todayK=key();
+  const days=Object.keys(meals).filter(d=>d!==todayK&&Array.isArray(meals[d])&&meals[d].length).sort().reverse();
+  if(!days.length)return '';
+  // group by month
+  const groups=[];
+  for(const d of days){
+    const mk=monthKey(d);
+    if(!groups.length||groups[groups.length-1].mk!==mk)groups.push({mk,days:[]});
+    groups[groups.length-1].days.push(d);
+  }
+  // open most recent two months by default
+  if(openHistMonths.size===0){groups.slice(0,2).forEach(g=>openHistMonths.add(g.mk));}
+  let html='<div class="histSection"><div class="logTitle" style="margin-bottom:4px">meal history</div>';
+  for(const g of groups){
+    const open=openHistMonths.has(g.mk);
+    const dayCount=g.days.length;
+    html+='<button class="histMonthBtn" data-histmonth="'+esc(g.mk)+'">'
+      +'<span class="histMonthLabel">'+esc(g.mk)+'</span>'
+      +'<span class="histMonthMeta">'+dayCount+' day'+(dayCount===1?'':'s')+' <span>'+(open?'▼':'▶')+'</span></span>'
+      +'</button>';
+    if(open){
+      for(const d of g.days){
+        const list=meals[d];
+        const tot=dayTotals(list);
+        html+='<div class="histDayHead">'
+          +'<span class="histDayDate">'+dayOfWeekFull(d)+'</span>'
+          +'<span class="histDayTot">'+Math.round(tot.cal)+' kcal · '+Math.round(tot.p)+'p · '+Math.round(tot.c)+'c · '+Math.round(tot.f)+'f</span>'
+          +'</div>';
+        html+=list.slice().reverse().map(m=>
+          '<div class="histRow"><div class="histMain">'
+          +'<div class="histName">'+esc(m.name)+'</div>'
+          +'<div class="histMeta">'+[m.serving,m.time].filter(Boolean).join(' · ')+(m.serving||m.time?' · ':'')+Math.round(m.p)+'p '+Math.round(m.c)+'c '+Math.round(m.f)+'f</div>'
+          +'</div><div class="histCal">'+Math.round(m.cal)+'</div></div>'
+        ).join('');
+      }
+    }
+  }
+  html+='</div>';
+  return html;
 }
 
 /* ---- overlays ---- */
@@ -792,6 +852,12 @@ document.addEventListener('click',e=>{
   if(e.target.closest('#openTargets')){openTargetsSheet();return;}
   if(e.target.closest('#openAddFood')){openAddFood();return;}
   if(e.target.closest('#openSnap')){openSnapMeal();return;}
+  const hm=e.target.closest('[data-histmonth]');
+  if(hm){
+    const mk=hm.getAttribute('data-histmonth');
+    if(openHistMonths.has(mk))openHistMonths.delete(mk);else openHistMonths.add(mk);
+    render();return;
+  }
   const del=e.target.closest('[data-del]');
   if(del){
     const id=del.getAttribute('data-del');
