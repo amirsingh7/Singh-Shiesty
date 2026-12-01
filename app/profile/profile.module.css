@@ -462,6 +462,62 @@
   margin-top: 10px;
 }
 
+/* ── Meal history log — mirrors Velocity's workout log aesthetic ── */
+.mealLogHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+.mealLogDate {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.mealLogDayTotals {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.mealLogRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--border);
+}
+.mealLogRow:last-child {
+  border-bottom: none;
+}
+.mealLogName {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.mealLogServing {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.mealLogMacros {
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  flex: 0 0 auto;
+}
+.mealLogMacros b {
+  color: var(--fg);
+  font-weight: 600;
+}
+
 .footnote {
   text-align: center;
   color: var(--muted);
