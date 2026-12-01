@@ -1,3 +1,6 @@
+'use client'
+
+import { useState } from 'react'
 import { dateLabel } from '@/lib/tiles/profileDerive'
 import styles from '../../profile/profile.module.css'
 
@@ -22,166 +25,128 @@ export interface MacroDay {
   totals: { cal: number; p: number; c: number; f: number }
 }
 
-/** Stat cards at the top: average daily values across all logged days */
-interface DayStat {
-  label: string
-  avg: number
-  unit: string
-  color: string
-  points: { date: string; v: number }[]
+interface MonthGroup {
+  key: string   // "November 2026"
+  days: MacroDay[]
 }
 
-const CHART_W = 240
-const CHART_H = 64
-const PAD = 6
-
-function sparkline(points: { v: number }[]): string {
-  if (points.length < 2) return ''
-  const vs = points.map((p) => p.v)
-  const min = Math.min(...vs)
-  const max = Math.max(...vs)
-  const span = max - min || 1
-  const stepX = (CHART_W - PAD * 2) / (points.length - 1)
-  return points
-    .map((p, i) => {
-      const x = PAD + i * stepX
-      const y = PAD + (1 - (p.v - min) / span) * (CHART_H - PAD * 2)
-      return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`
-    })
-    .join(' ')
-}
-
-function lastDot(points: { v: number }[]): { x: number; y: number } | null {
-  if (!points.length) return null
-  const vs = points.map((p) => p.v)
-  const min = Math.min(...vs)
-  const max = Math.max(...vs)
-  const span = max - min || 1
-  const stepX = points.length > 1 ? (CHART_W - PAD * 2) / (points.length - 1) : 0
-  const i = points.length - 1
-  const x = PAD + i * stepX
-  const y = PAD + (1 - (points[i].v - min) / span) * (CHART_H - PAD * 2)
-  return { x, y }
-}
-
-function r0(n: number): string {
+function r0(n: number) {
   return Math.round(n).toString()
 }
 
-function r1(n: number): string {
-  return n.toFixed(1)
+function r1(n: number) {
+  return Number.isInteger(n) ? n.toString() : n.toFixed(1)
+}
+
+function monthLabel(date: string) {
+  const [y, m] = date.split('-').map(Number)
+  return new Date(y, (m || 1) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+}
+
+function dayOfWeekLabel(date: string) {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(y, (m || 1) - 1, d || 1)
+    .toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })
+    .toUpperCase()
 }
 
 export default function MacrosView({ days }: { days: MacroDay[] }) {
-  if (!days.length) {
-    return <p className={c('empty')}>No macros logged yet.</p>
+  const sorted = [...days].sort((a, b) => b.date.localeCompare(a.date))
+
+  // Group by month
+  const groups: MonthGroup[] = []
+  for (const day of sorted) {
+    const key = monthLabel(day.date)
+    const last = groups[groups.length - 1]
+    if (last && last.key === key) {
+      last.days.push(day)
+    } else {
+      groups.push({ key, days: [day] })
+    }
   }
 
-  const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date))
+  // Most recent month open by default
+  const [openMonths, setOpenMonths] = useState<Set<string>>(
+    new Set(groups.length ? [groups[0].key] : []),
+  )
 
-  const stats: DayStat[] = [
-    {
-      label: 'Calories',
-      avg: sorted.reduce((s, d) => s + d.totals.cal, 0) / sorted.length,
-      unit: 'kcal',
-      color: 'var(--mint)',
-      points: sorted.map((d) => ({ date: d.date, v: d.totals.cal })),
-    },
-    {
-      label: 'Protein',
-      avg: sorted.reduce((s, d) => s + d.totals.p, 0) / sorted.length,
-      unit: 'g',
-      color: '#7c9ef5',
-      points: sorted.map((d) => ({ date: d.date, v: d.totals.p })),
-    },
-    {
-      label: 'Carbs',
-      avg: sorted.reduce((s, d) => s + d.totals.c, 0) / sorted.length,
-      unit: 'g',
-      color: '#f5b87c',
-      points: sorted.map((d) => ({ date: d.date, v: d.totals.c })),
-    },
-    {
-      label: 'Fat',
-      avg: sorted.reduce((s, d) => s + d.totals.f, 0) / sorted.length,
-      unit: 'g',
-      color: '#c97cf5',
-      points: sorted.map((d) => ({ date: d.date, v: d.totals.f })),
-    },
-  ]
+  function toggle(key: string) {
+    setOpenMonths((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
 
-  const descending = [...sorted].reverse()
+  if (!days.length) {
+    return <p className={c('empty')}>No meals logged yet.</p>
+  }
 
   return (
-    <>
-      {/* Stat cards */}
-      <div className={c('dashGrid')}>
-        {stats.map((s) => {
-          const path = sparkline(s.points)
-          const dot = lastDot(s.points)
-          const latest = s.points[s.points.length - 1]
-          return (
-            <div key={s.label} className={c('prCard')}>
-              <div className={c('prName')}>{s.label}</div>
-              <div className={c('prVal')}>
-                {r0(s.avg)} <span style={{ fontSize: 14 }}>{s.unit} avg</span>
-              </div>
-              <div className={c('prSub')}>
-                latest: {r0(latest.v)} {s.unit} · {s.points.length} day{s.points.length === 1 ? '' : 's'} logged
-              </div>
-              {path && (
-                <svg viewBox={`0 0 ${CHART_W} ${CHART_H}`} className={c('dashChart')} preserveAspectRatio="none">
-                  <path d={path} fill="none" stroke={s.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  {dot && <circle cx={dot.x} cy={dot.y} r="3" fill={s.color} />}
-                </svg>
-              )}
-            </div>
-          )
-        })}
-      </div>
+    <div>
+      {groups.map((group) => {
+        const open = openMonths.has(group.key)
+        const dayCount = group.days.length
+        return (
+          <div key={group.key} style={{ borderBottom: '1px solid var(--border)' }}>
+            {/* Month accordion header */}
+            <button
+              type="button"
+              onClick={() => toggle(group.key)}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                background: 'none',
+                border: 'none',
+                cursor: 'pointer',
+                padding: '16px 0',
+                textAlign: 'left',
+              }}
+            >
+              <span style={{ fontSize: 18, fontWeight: 700, color: 'var(--fg)' }}>{group.key}</span>
+              <span style={{ fontSize: 13, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                {dayCount} day{dayCount === 1 ? '' : 's'}
+                <span style={{ fontSize: 10 }}>{open ? '▼' : '▶'}</span>
+              </span>
+            </button>
 
-      {/* Full log by day */}
-      <div className={c('section')}>
-        <div className={c('sectionHead')}>All logged days</div>
-        <div className={c('achList')}>
-          {descending.map((day) => (
-            <div key={day.date} style={{ paddingTop: 14, paddingBottom: 14, borderTop: '1px solid var(--border)' }}>
-              {/* Day header */}
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'baseline',
-                  marginBottom: 8,
-                }}
-              >
-                <span style={{ fontWeight: 600, fontSize: 13.5 }}>{dateLabel(day.date)}</span>
-                <span className={c('achDate')}>
-                  {r0(day.totals.cal)} kcal · {r0(day.totals.p)}g P · {r0(day.totals.c)}g C · {r0(day.totals.f)}g F
-                </span>
-              </div>
+            {open && (
+              <div style={{ paddingBottom: 8 }}>
+                {group.days.map((day) => (
+                  <div key={day.date}>
+                    {/* Day header */}
+                    <div className={c('mealLogHead')}>
+                      <span className={c('mealLogDate')}>{dayOfWeekLabel(day.date)}</span>
+                      <span className={c('mealLogDayTotals')}>
+                        {r0(day.totals.cal)} kcal &middot; {r0(day.totals.p)}g P &middot; {r0(day.totals.c)}g C &middot; {r0(day.totals.f)}g F
+                      </span>
+                    </div>
 
-              {/* Meal rows */}
-              {day.meals.map((meal) => (
-                <div
-                  key={meal.id}
-                  className={c('achRow')}
-                  style={{ fontSize: 12.5, paddingTop: 7, paddingBottom: 7, borderTopColor: 'var(--border)' }}
-                >
-                  <span>
-                    <span style={{ color: 'var(--fg)' }}>{meal.name}</span>
-                    {meal.serving ? <span className={c('prSub')}> · {meal.serving}</span> : null}
-                    {meal.time ? <span className={c('prSub')}> · {meal.time}</span> : null}
-                  </span>
-                  <span className={c('achDate')}>
-                    {r0(meal.cal)} kcal · {r1(meal.p)}g P · {r1(meal.c)}g C · {r1(meal.f)}g F
-                  </span>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-    </>
+                    {/* Meal rows */}
+                    {day.meals.map((meal) => (
+                      <div key={meal.id} className={c('mealLogRow')}>
+                        <div>
+                          <div className={c('mealLogName')}>{meal.name}</div>
+                          {meal.serving && <div className={c('mealLogServing')}>{meal.serving}</div>}
+                          {meal.time && <div className={c('mealLogServing')}>{meal.time}</div>}
+                        </div>
+                        <div className={c('mealLogMacros')}>
+                          <b>{r0(meal.cal)} kcal</b>
+                          <br />
+                          {r1(meal.p)}g P &middot; {r1(meal.c)}g C &middot; {r1(meal.f)}g F
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
   )
 }
