@@ -20,10 +20,20 @@ function c(name: keyof typeof styles): string {
  * visitor who connected Spotify lands back on the tile they were using
  * instead of the default Profile tab.
  */
-export default function ViewTabs({ profile, dashboard, board }: { profile: ReactNode; dashboard: ReactNode; board: ReactNode }) {
+export default function ViewTabs({
+  profile,
+  dashboard,
+  board,
+  macros,
+}: {
+  profile: ReactNode
+  dashboard: ReactNode
+  board: ReactNode
+  macros: ReactNode
+}) {
   const params = useSearchParams()
   const initial = params.get('view') === 'board' ? 'board' : 'profile'
-  const [view, setView] = useState<'profile' | 'board' | 'dashboard'>(initial)
+  const [view, setView] = useState<'profile' | 'board' | 'dashboard' | 'macros'>(initial)
 
   return (
     <div>
@@ -55,10 +65,20 @@ export default function ViewTabs({ profile, dashboard, board }: { profile: React
         >
           Dashboard
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'macros'}
+          className={view === 'macros' ? `${c('viewTab')} ${c('viewTabActive')}` : c('viewTab')}
+          onClick={() => setView('macros')}
+        >
+          Macros
+        </button>
       </div>
       <div hidden={view !== 'profile'}>{profile}</div>
       <div hidden={view !== 'board'}>{board}</div>
       <div hidden={view !== 'dashboard'}>{dashboard}</div>
+      <div hidden={view !== 'macros'}>{macros}</div>
     </div>
   )
 }
