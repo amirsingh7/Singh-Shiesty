@@ -22,6 +22,7 @@ import { reviewKey, type AIReviewRecord } from '@/lib/tiles/aiReview'
 import WitnessForm from './WitnessForm'
 import ViewTabs from './ViewTabs'
 import DashboardView from './DashboardView'
+import MacrosView, { type MacroDay } from './MacrosView'
 import BoardView from './BoardView'
 import FounderStory from './FounderStory'
 import styles from '../../profile/profile.module.css'
@@ -77,7 +78,7 @@ export default async function PublicProfilePage({
     .from('tile_data')
     .select('tile_id, data')
     .eq('user_id', userId)
-    .in('tile_id', ['profile', `${userId}:train`, 'competitions', 'evidence', 'witnesses', 'ai_reviews'])
+    .in('tile_id', ['profile', `${userId}:train`, `${userId}:fuel`, 'competitions', 'evidence', 'witnesses', 'ai_reviews'])
 
   const profileData = (rows ?? []).find((r: { tile_id: string }) => r.tile_id === 'profile')?.data as
     | Profile
@@ -137,6 +138,42 @@ export default async function PublicProfilePage({
       .sort((a, b) => a.date.localeCompare(b.date))
       .map((h) => ({ date: h.date, w: h.w })),
   }))
+
+  // Fuel macro log: keyed by date, each day an array of meal entries.
+  const fuelData = (rows ?? []).find((r: { tile_id: string }) => r.tile_id === `${userId}:fuel`)?.data as
+    | Record<string, unknown>
+    | undefined
+  const macroDays: MacroDay[] = []
+  if (fuelData && typeof fuelData === 'object') {
+    const rawMeals = fuelData['meals']
+    if (rawMeals && typeof rawMeals === 'object' && !Array.isArray(rawMeals)) {
+      for (const [date, entries] of Object.entries(rawMeals as Record<string, unknown>)) {
+        if (!Array.isArray(entries) || !entries.length) continue
+        type RawMeal = { id?: unknown; name?: unknown; serving?: unknown; cal?: unknown; p?: unknown; c?: unknown; f?: unknown; time?: unknown }
+        const meals = (entries as RawMeal[])
+          .filter((e) => typeof e === 'object' && e !== null && typeof e.name === 'string')
+          .map((e) => ({
+            id: String(e.id ?? Math.random()),
+            name: String(e.name),
+            serving: e.serving ? String(e.serving) : undefined,
+            cal: Number(e.cal) || 0,
+            p: Number(e.p) || 0,
+            c: Number(e.c) || 0,
+            f: Number(e.f) || 0,
+            time: e.time ? String(e.time) : undefined,
+          }))
+        if (!meals.length) continue
+        macroDays.push({
+          date,
+          meals,
+          totals: meals.reduce(
+            (acc, m) => ({ cal: acc.cal + m.cal, p: acc.p + m.p, c: acc.c + m.c, f: acc.f + m.f }),
+            { cal: 0, p: 0, c: 0, f: 0 },
+          ),
+        })
+      }
+    }
+  }
 
   // Signed URLs, generated server-side with the service-role client — the
   // 'evidence' bucket is private, so a visitor can only ever see one through
@@ -331,6 +368,12 @@ export default async function PublicProfilePage({
             <div className={c('section')}>
               <div className={c('sectionHead')}>Tiles</div>
               <BoardView />
+            </div>
+          }
+          macros={
+            <div className={c('section')}>
+              <div className={c('sectionHead')}>Macro log</div>
+              <MacrosView days={macroDays} />
             </div>
           }
         />
