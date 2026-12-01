@@ -65,9 +65,9 @@ export default function MacrosView({ days }: { days: MacroDay[] }) {
     }
   }
 
-  // Most recent month open by default
+  // Two most recent months open by default
   const [openMonths, setOpenMonths] = useState<Set<string>>(
-    new Set(groups.length ? [groups[0].key] : []),
+    new Set(groups.slice(0, 2).map((g) => g.key)),
   )
 
   function toggle(key: string) {
